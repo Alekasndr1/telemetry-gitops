@@ -36,7 +36,7 @@ spec:
       containers:
         - name: telemetry
           # Тег образа равен SHA коммита; значение изменяет только конвейер (коммит бота).
-          image: ghcr.io/alekasndr1/telemetry:0000000000000000000000000000000000000000
+          image: ghcr.io/alekasndr1/telemetry:037b6d2dc1aac6c81af2604c14f4c571501dd12b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
