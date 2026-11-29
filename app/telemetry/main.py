@@ -19,6 +19,7 @@ STU_VARIANT = os.getenv("STU_VARIANT", "06")
 PORT = int(os.getenv("PORT", "8086"))
 POD_NAME = os.getenv("POD_NAME", socket.gethostname())
 ALERT_THRESHOLD_C = float(os.getenv("ALERT_THRESHOLD_C", "30.0"))
+CRITICAL_DELTA_C = 10.0
 
 logging.basicConfig(
     level=logging.INFO,
@@ -49,6 +50,13 @@ class Reading(BaseModel):
     device_id: str = Field(min_length=1, max_length=64)
     value: float
     sensor: str = "temperature"
+
+
+def severity(sensor: str, value: float) -> str:
+    """Уровень отклонения: critical начинается с превышения порога более чем на 10 градусов."""
+    if sensor != "temperature" or value <= ALERT_THRESHOLD_C:
+        return "normal"
+    return "critical" if value > ALERT_THRESHOLD_C + CRITICAL_DELTA_C else "warning"
 
 
 @app.get("/health/live")
@@ -91,5 +99,6 @@ def evaluate_reading(reading: Reading):
         "value": reading.value,
         "threshold_c": ALERT_THRESHOLD_C,
         "alert": alert,
+        "severity": severity(reading.sensor, reading.value),
         "version": APP_VERSION,
     }

@@ -40,5 +40,14 @@ def test_alert_threshold(client, sensor, value, alert):
     assert response.json()["alert"] is alert
 
 
+@pytest.mark.parametrize(
+    ("value", "level"),
+    [(25.0, "normal"), (30.0, "normal"), (35.0, "warning"), (40.0, "warning"), (40.1, "critical")],
+)
+def test_severity_levels(client, value, level):
+    response = client.post("/readings", json={"device_id": "thermo-01", "value": value})
+    assert response.json()["severity"] == level
+
+
 def test_invalid_reading_rejected(client):
     assert client.post("/readings", json={"device_id": "", "value": 1}).status_code == 422
