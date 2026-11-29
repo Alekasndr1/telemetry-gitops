@@ -23,7 +23,6 @@ jobs:
           conftest verify --policy policy/plan
 
       - name: Проверка манифестов
-        # Тег-заполнитель из нулей допустим только до первого запуска конвейера.
         run: conftest test infra/ --policy policy/manifests
 
   tofu-plan:
