@@ -1,0 +1,56 @@
+# Policy as code: правила conftest для манифестов и плана OpenTofu.
+name: policy
+on:
+  push:
+    branches: [main, "check/**"]
+    paths: [infra/**, terraform/**, policy/**, .github/workflows/policy.yml]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-conftest
+
+      - name: Тесты самих правил
+        run: |
+          conftest verify --policy policy/manifests
+          conftest verify --policy policy/plan
+
+      - name: Проверка манифестов
+        # Тег-заполнитель из нулей допустим только до первого запуска конвейера.
+        run: conftest test infra/ --policy policy/manifests
+
+  tofu-plan:
+    runs-on: ubuntu-latest
+    env:
+      # State в этом задании одноразовый: фраза нужна только для чтения файла плана.
+      TF_VAR_state_passphrase: ci-plan-only-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-conftest
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.13.10"
+          tofu_wrapper: false
+
+      - name: Формат и корректность HCL
+        run: |
+          tofu fmt -check -diff
+          printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+          tofu init -input=false
+          tofu validate
+
+      - name: План и проверка правил плана
+        run: |
+          tofu plan -input=false -refresh=false -out=ci.tfplan
+          tofu show -json ci.tfplan > plan.json
+          conftest test plan.json --policy ../policy/plan

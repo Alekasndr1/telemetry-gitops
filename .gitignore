@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.terraform/
+*.tfstate*
+*.tfplan
+plan.json
+backend_override.tf

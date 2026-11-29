@@ -1,0 +1,107 @@
+# Путь коммита: тесты и правила -> образ с тегом SHA -> GHCR -> коммит бота с новым тегом в infra/
+# -> Pull Request в infra-репозиторий canary. Доступ к кластеру конвейеру не нужен:
+# изменения забирает Argo CD (pull-модель).
+name: gitops-ci
+on:
+  push:
+    branches: [main]
+    paths: [app/**] # коммит бота меняет только infra/, поэтому цикла нет
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitops-ci
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/alekasndr1/telemetry
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+
+  policy:
+    uses: ./.github/workflows/policy.yml
+
+  build-push-bump:
+    needs: [test, policy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # коммит бампа тега
+      packages: write # push в GHCR
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Сборка и push образа
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          platforms: linux/amd64,linux/arm64
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+      - uses: ./.github/actions/setup-conftest
+
+      - name: Бамп тега в infra/deployment.yaml
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Тег меняется поверх актуальной ветки: за время сборки в main могли появиться коммиты.
+          git pull --rebase origin main
+          sed -i -E "s|(image: ${IMAGE}):[0-9a-f]{40}|\1:${GITHUB_SHA}|" infra/deployment.yaml
+          grep -q "image: ${IMAGE}:${GITHUB_SHA}" infra/deployment.yaml
+          conftest test infra/ --policy policy/manifests
+          git commit -m "ci: bump telemetry image to ${GITHUB_SHA::7}" infra/deployment.yaml
+          git push origin HEAD:main
+
+  release-pr:
+    # Отдельный infra-репозиторий: выпуск canary начинается только после слияния Pull Request.
+    needs: build-push-bump
+    runs-on: ubuntu-latest
+    env:
+      INFRA_REPO: Alekasndr1/telemetry-gitops-infra
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.INFRA_REPO }}
+          token: ${{ secrets.INFRA_PAT }} # GITHUB_TOKEN не имеет прав на другой репозиторий
+
+      - name: Ветка с новым тегом и Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_PAT }}
+        run: |
+          set -euo pipefail
+          branch="release/telemetry-${GITHUB_SHA::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          sed -i -E "s|(image: ${IMAGE}):[0-9a-f]{40}|\1:${GITHUB_SHA}|" canary/rollout.yaml
+          if git diff --quiet; then echo "тег уже актуален"; exit 0; fi
+          git commit -m "release: telemetry ${GITHUB_SHA::7}" canary/rollout.yaml
+          git push origin "$branch"
+          gh pr create --repo "$INFRA_REPO" --base main --head "$branch" \
+            --title "release: telemetry ${GITHUB_SHA::7}" \
+            --body "Образ ${IMAGE}:${GITHUB_SHA}. Исходный коммит: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"

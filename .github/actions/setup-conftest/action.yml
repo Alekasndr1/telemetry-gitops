@@ -1,0 +1,21 @@
+name: setup-conftest
+description: Установка conftest с проверкой контрольной суммы
+inputs:
+  version:
+    default: "0.71.1"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        base="https://github.com/open-policy-agent/conftest/releases/download/v${VERSION}"
+        archive="conftest_${VERSION}_Linux_x86_64.tar.gz"
+        curl -sSfLO "${base}/${archive}"
+        curl -sSfLo checksums.txt "${base}/checksums.txt"
+        grep " ${archive}\$" checksums.txt | sha256sum -c -
+        tar xzf "${archive}" conftest
+        sudo install conftest /usr/local/bin/conftest

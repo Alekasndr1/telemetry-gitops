@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: telemetry-canary
+  namespace: argocd
+  labels:
+    org.bstu.course: RSIOT
+    org.bstu.variant: "06"
+    org.bstu.slug: 230237-v06
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Alekasndr1/telemetry-gitops-infra.git
+    targetRevision: main
+    path: canary
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gitops06-canary
+  syncPolicy:
+    automated:
+      prune: true      # объект, удалённый из git, удаляется из кластера
+      selfHeal: true   # ручные изменения в кластере отменяются
+  # Селекторы Service и аннотации canary-Ingress изменяет контроллер Argo Rollouts.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+        - /spec/selector/rollouts-pod-template-hash

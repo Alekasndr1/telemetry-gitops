@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: telemetry
+  namespace: argocd
+  labels:
+    org.bstu.course: RSIOT
+    org.bstu.variant: "06"
+    org.bstu.slug: 230237-v06
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Alekasndr1/telemetry-gitops.git
+    targetRevision: main
+    path: infra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gitops06
+  syncPolicy:
+    automated:
+      prune: true      # объект, удалённый из git, удаляется из кластера
+      selfHeal: true   # ручные изменения в кластере отменяются
