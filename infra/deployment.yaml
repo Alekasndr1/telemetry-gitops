@@ -52,7 +52,7 @@ spec:
                 name: telemetry-params
           readinessProbe:
             httpGet:
-              path: /health/redy
+              path: /health/ready
               port: http
             periodSeconds: 5
           livenessProbe:
